@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOA Workflow Service (3004) - Bài thực hành số 6</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>Hệ thống Bán hàng SOA — Workflow Service (Bài thực hành số 6)</h1>
+        <p class="subtitle">
+          NestJS + TypeORM (workflow_db) + JWT Auth • Kết nối Auth (3000) • Product (3001) • Order (3002) • Report (3003)
+        </p>
+      </div>
+      <div class="header-right">
+        <span id="user-pill" class="user-pill hidden"></span>
+        <button id="btn-logout" class="btn btn-danger btn-sm hidden">Đăng xuất</button>
+        <a class="swagger-link" href="http://localhost:3004/api-docs" target="_blank" rel="noopener">Swagger UI (:3004)</a>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs-bar">
+    <div class="container tabs-inner">
+      <button class="tab-btn active" data-tab="auth">0. Đăng nhập JWT & Trạng thái</button>
+      <button class="tab-btn" data-tab="shop">1. Chọn SP & Đặt hàng</button>
+      <button class="tab-btn" data-tab="orders">2. Quản lý Đơn hàng</button>
+      <button class="tab-btn" data-tab="reports">3. Thống kê Bán hàng</button>
+      <button class="tab-btn" data-tab="history">4. Lịch sử workflow_db</button>
+    </div>
+  </nav>
+
+  <main class="container main-content">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- TAB 0: ĐĂNG NHẬP JWT & HEALTH -->
+    <section id="tab-auth" class="tab-panel active">
+      <div class="auth-layout">
+        <div class="card">
+          <h2>Xác thực JWT qua Auth Service (Cổng 3000)</h2>
+          <p class="hint">
+            Mọi API <code>/workflow/*</code> đều được bảo vệ bởi <code>AuthMiddleware</code> gọi
+            <code>GET/POST localhost:3000/auth</code> và chuyển tiếp nguyên JWT xuống các dịch vụ 3001–3003.<br />
+            Tài khoản mẫu: <code>khang</code> / <code>123456</code> hoặc <code>admin</code> / <code>123456</code>.
+          </p>
+          <form id="login-form" class="form-stack">
+            <label>
+              Tên đăng nhập (userName)
+              <input type="text" id="login-username" value="khang" required />
+            </label>
+            <label>
+              Mật khẩu (tự mã hóa Base64 khi gửi Auth Service)
+              <input type="password" id="login-password" value="123456" required />
+            </label>
+            <div class="btn-row">
+              <button type="submit" id="btn-login" class="btn btn-primary">Đăng nhập lấy JWT</button>
+              <button type="button" id="btn-test-no-token" class="btn btn-secondary">Thử gọi không token (401)</button>
+            </div>
+          </form>
+
+          <div id="token-box" class="token-box hidden">
+            <strong>JWT Access Token đang hoạt động:</strong>
+            <code id="token-preview"></code>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-header">
+            <h2>Trạng thái 4 Microservices & Circuit Breaker</h2>
+            <button id="btn-refresh-health" class="btn btn-secondary btn-sm">Kiểm tra</button>
+          </div>
+          <div id="health-list" class="health-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: CHỌN SẢN PHẨM & ĐẶT HÀNG -->
+    <section id="tab-shop" class="tab-panel">
+      <div class="shop-layout">
+        <div>
+          <div class="section-header">
+            <h2>Bước 1: Chọn sản phẩm (GET :3001/products)</h2>
+            <div class="filter-group">
+              <input type="text" id="search-input" placeholder="Tìm sản phẩm..." />
+              <select id="category-select">
+                <option value="">Tất cả danh mục</option>
+              </select>
+              <button id="btn-refresh-products" class="btn btn-secondary btn-sm">Tải lại</button>
+            </div>
+          </div>
+          <div id="product-grid" class="product-grid"></div>
+        </div>
+
+        <aside class="card cart-panel">
+          <h2>Giỏ hàng & Khởi tạo Quy trình</h2>
+          <div id="cart-items" class="cart-items">
+            <p class="empty-text">Chưa có sản phẩm trong giỏ hàng.</p>
+          </div>
+          <div class="cart-total-row">
+            <span>Tổng tiền đơn hàng:</span>
+            <strong id="cart-total">0 ₫</strong>
+          </div>
+
+          <form id="checkout-form" class="form-stack">
+            <label>
+              Tên khách hàng (customer_name)
+              <input type="text" id="customer-name" value="Huỳnh Ngọc Khang" required />
+            </label>
+            <label>
+              Email khách hàng (customer_email)
+              <input type="email" id="customer-email" value="huynhkhang@student.edu.vn" required />
+            </label>
+            <label>
+              Thanh toán (bên thứ 3)
+              <select id="payment-method">
+                <option value="Chuyển khoản ngân hàng (VNPay)">Chuyển khoản ngân hàng (VNPay)</option>
+                <option value="Ví điện tử MoMo">Ví điện tử MoMo</option>
+                <option value="Thanh toán khi nhận hàng (COD)">Thanh toán khi nhận hàng (COD)</option>
+              </select>
+            </label>
+            <label>
+              Vận chuyển (bên thứ 3)
+              <select id="shipping-provider">
+                <option value="Giao Hàng Nhanh (GHN)">Giao Hàng Nhanh (GHN)</option>
+                <option value="Viettel Post">Viettel Post</option>
+                <option value="J&T Express">J&T Express</option>
+              </select>
+            </label>
+            <div class="btn-row">
+              <button type="submit" id="btn-create-order" class="btn btn-primary full-width">
+                Bước 2: Tạo đơn & Trừ kho
+              </button>
+            </div>
+            <button type="button" id="btn-full-purchase" class="btn btn-success full-width">
+              Chạy trọn gói 1-Click (Bước 1 → 4)
+            </button>
+          </form>
+        </aside>
+      </div>
+
+      <div id="live-trace-box" class="card trace-box hidden">
+        <div class="section-header">
+          <h3 id="live-trace-title">Live SOA Trace — Nhật ký gọi dịch vụ</h3>
+          <span id="live-trace-count" class="badge badge-completed"></span>
+        </div>
+        <div id="live-trace-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: QUẢN LÝ ĐƠN HÀNG -->
+    <section id="tab-orders" class="tab-panel">
+      <div class="section-header">
+        <h2>Bước 3 & 4: Quản lý Đơn hàng, Thanh toán/Vận chuyển & Tạo Báo cáo</h2>
+        <div class="filter-group">
+          <select id="order-status-filter">
+            <option value="">Tất cả trạng thái</option>
+            <option value="pending">pending (Chờ xử lý)</option>
+            <option value="completed">completed (Hoàn tất)</option>
+            <option value="cancelled">cancelled (Đã hủy)</option>
+          </select>
+          <button id="btn-refresh-orders" class="btn btn-secondary btn-sm">Tải lại</button>
+        </div>
+      </div>
+
+      <div class="card table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã đơn</th>
+              <th>Khách hàng</th>
+              <th>Chi tiết mặt hàng</th>
+              <th>Tổng tiền</th>
+              <th>Trạng thái</th>
+              <th>Thao tác nghiệp vụ</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="order-trace-box" class="card trace-box hidden">
+        <h3>Live SOA Trace — Cập nhật trạng thái & Tạo báo cáo</h3>
+        <div id="order-trace-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: THỐNG KÊ BÁN HÀNG -->
+    <section id="tab-reports" class="tab-panel">
+      <div class="section-header">
+        <h2>Bước 5: Thống kê Bán hàng (Report Service :3003)</h2>
+        <button id="btn-refresh-reports" class="btn btn-secondary btn-sm">Cập nhật thống kê</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Đơn đã báo cáo</span>
+          <strong id="kpi-reported-orders">0</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng SL đã bán</span>
+          <strong id="kpi-units-sold">0</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng doanh thu</span>
+          <strong id="kpi-revenue" class="text-blue">0 ₫</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng giá vốn</span>
+          <strong id="kpi-cost">0 ₫</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng lợi nhuận</span>
+          <strong id="kpi-profit" class="text-green">0 ₫</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Biên lợi nhuận</span>
+          <strong id="kpi-margin" class="text-green">0%</strong>
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <h3>Biểu đồ Doanh thu, Giá vốn & Lợi nhuận theo Sản phẩm</h3>
+        <div id="product-chart" class="bar-chart"></div>
+      </div>
+
+      <div class="reports-grid">
+        <div class="card table-wrapper">
+          <h3>Báo cáo theo Đơn hàng (GET :3003/reports/orders)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>ID BC</th>
+                <th>Mã đơn</th>
+                <th>Khách hàng</th>
+                <th>SL</th>
+                <th>Doanh thu</th>
+                <th>Lợi nhuận</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody id="order-reports-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card table-wrapper">
+          <h3>Tổng hợp theo Sản phẩm (GET :3003/reports/products)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>ID SP</th>
+                <th>Tên sản phẩm</th>
+                <th>Đã bán</th>
+                <th>Doanh thu</th>
+                <th>Lợi nhuận</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody id="product-reports-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="report-detail-box" class="card hidden">
+        <div class="section-header">
+          <h3 id="report-detail-title">Chi tiết báo cáo</h3>
+          <button id="btn-close-detail" class="btn btn-secondary btn-sm">Đóng</button>
+        </div>
+        <pre id="report-detail-json" class="json-viewer"></pre>
+      </div>
+    </section>
+
+    <!-- TAB 4: LỊCH SỬ WORKFLOW_DB -->
+    <section id="tab-history" class="tab-panel">
+      <div class="section-header">
+        <h2>Nhật ký thực thi quy trình trong CSDL riêng <code>workflow_db.workflow_executions</code></h2>
+        <button id="btn-refresh-history" class="btn btn-secondary btn-sm">Tải lại</button>
+      </div>
+
+      <div class="card table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Mã đơn</th>
+              <th>ID Báo cáo</th>
+              <th>Khách hàng</th>
+              <th>Thanh toán / Vận chuyển</th>
+              <th>Tổng tiền</th>
+              <th>Trạng thái</th>
+              <th>Số bước API</th>
+              <th>Xem vết</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="history-detail-box" class="card trace-box hidden">
+        <div class="section-header">
+          <h3 id="history-detail-title">Chi tiết steps_log</h3>
+          <button id="btn-close-history-detail" class="btn btn-secondary btn-sm">Đóng</button>
+        </div>
+        <div id="history-detail-steps"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      Bài thực hành số 6 — Phát triển phần mềm hướng dịch vụ (SOA) • Huỳnh Ngọc Khang (MSSV: 4651050116 — Lớp K46D — Nhóm 5)
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

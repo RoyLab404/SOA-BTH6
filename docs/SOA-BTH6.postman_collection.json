@@ -1,0 +1,198 @@
+{
+  "info": {
+    "name": "SOA - Bài thực hành số 6 (Workflow Service + JWT Auth)",
+    "description": "Bộ API Postman kiểm thử đầy đủ quy trình bán hàng SOA có xác thực JWT (Auth:3000, Product:3001, Order:3002, Report:3003, Workflow:3004).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "workflowUrl", "value": "http://localhost:3004" },
+    { "key": "authUrl", "value": "http://localhost:3000" },
+    { "key": "productUrl", "value": "http://localhost:3001" },
+    { "key": "orderUrl", "value": "http://localhost:3002" },
+    { "key": "reportUrl", "value": "http://localhost:3003" },
+    { "key": "jwtToken", "value": "" },
+    { "key": "orderId", "value": "1" },
+    { "key": "orderReportId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "0. Xác thực JWT & Kiểm tra hệ thống",
+      "item": [
+        {
+          "name": "0.1 GET /api/health - Trạng thái 4 dịch vụ (3000-3003)",
+          "request": { "method": "GET", "url": "{{workflowUrl}}/api/health" }
+        },
+        {
+          "name": "0.2 GET /workflow/products không token (Kỳ vọng 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('HTTP 401 Unauthorized', () => pm.response.to.have.status(401));"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{workflowUrl}}/workflow/products" }
+        },
+        {
+          "name": "0.3 POST /api/auth/login - Đăng nhập lấy JWT token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('jwtToken', body.access_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userName\": \"khang\",\n  \"password\": \"123456\"\n}"
+            },
+            "url": "{{workflowUrl}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Bước 1 - Chọn sản phẩm",
+      "item": [
+        {
+          "name": "GET /workflow/products - Lấy danh sách sản phẩm",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/products"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Bước 2 - Tạo đơn hàng, order_items & trừ tồn kho",
+      "item": [
+        {
+          "name": "POST /workflow/orders - Tạo đơn hàng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201 Created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('orderId', pm.response.json().order.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_name\": \"Huỳnh Ngọc Khang\",\n  \"customer_email\": \"huynhkhang@student.edu.vn\",\n  \"payment_method\": \"Chuyển khoản ngân hàng (VNPay)\",\n  \"shipping_provider\": \"Giao Hàng Nhanh (GHN)\",\n  \"items\": [\n    { \"product_id\": 3, \"quantity\": 2 },\n    { \"product_id\": 4, \"quantity\": 1 }\n  ]\n}"
+            },
+            "url": "{{workflowUrl}}/workflow/orders"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Bước 3 - Cập nhật trạng thái thanh toán & vận chuyển",
+      "item": [
+        {
+          "name": "PUT /workflow/orders/:id/status - status = completed",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" },
+            "url": "{{workflowUrl}}/workflow/orders/{{orderId}}/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Bước 4 - Tạo báo cáo đơn hàng & sản phẩm",
+      "item": [
+        {
+          "name": "POST /workflow/orders/:id/reports - Tạo báo cáo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201 Created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('orderReportId', pm.response.json().orderReport.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/orders/{{orderId}}/reports"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Bước 5 - Thống kê bán hàng & Nhật ký workflow_db",
+      "item": [
+        {
+          "name": "GET /workflow/reports/summary - Tổng hợp KPI",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/reports/summary"
+          }
+        },
+        {
+          "name": "GET /workflow/reports/orders - Báo cáo đơn hàng",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/reports/orders"
+          }
+        },
+        {
+          "name": "GET /workflow/reports/orders/:id - Chi tiết báo cáo đơn",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/reports/orders/{{orderReportId}}"
+          }
+        },
+        {
+          "name": "GET /workflow/reports/products - Báo cáo sản phẩm",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/reports/products"
+          }
+        },
+        {
+          "name": "GET /workflow/history - Lịch sử workflow_db",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{jwtToken}}" }],
+            "url": "{{workflowUrl}}/workflow/history"
+          }
+        }
+      ]
+    }
+  ]
+}
